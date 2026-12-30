@@ -7216,11 +7216,14 @@ document.addEventListener('blur', e=>{
 /* 수집기가 아는 사이트를 목록에 자동으로 반영합니다.
    스크립트가 들어간 사이트는 신호를 보내는 순간 '미분류'에 나타납니다. */
 function syncFromCollector(){
-  if(!STATS.ok) return 0;
+  if(!STATS.ok) return { added: 0, filled: 0 };
   const known = new Set(data.sites.map(s => (s.name||'').trim()));
   const hidden = new Set((data.hidden||[]).map(n => String(n).trim()));
   const fresh = (STATS.sites||[])
     .filter(n => n && !known.has(String(n).trim()) && !hidden.has(String(n).trim()));
+
+  const hosts = STATS.hosts || {};
+  let filled = 0;
 
   if(fresh.length){
     let g = data.groups.find(x => x.id === 'gnew');
@@ -7230,10 +7233,17 @@ function syncFromCollector(){
         id: 'auto' + Date.now() + '-' + i,
         group: 'gnew', name: String(name),
         accent: PALETTE[(data.sites.length + i) % PALETTE.length],
-        url: '', repo: '', worker: '', style: '', alert: true, memo: ''
+        url: hosts[name] ? 'https://' + hosts[name] : '',
+        repo: '', worker: '', style: '', alert: true, memo: ''
       });
     });
   }
+
+  // 주소가 비어 있던 사이트를 수집기가 본 도메인으로 메웁니다
+  data.sites.forEach(s => {
+    const h = hosts[(s.name||'').trim()];
+    if(h && !s.url){ s.url = 'https://' + h; filled++; }
+  });
 
   // 미분류가 비면 칸 자체를 없앱니다
   const g = data.groups.find(x => x.id === 'gnew');
@@ -7241,16 +7251,19 @@ function syncFromCollector(){
     data.groups = data.groups.filter(x => x.id !== 'gnew');
   }
 
-  if(fresh.length) save();
-  return fresh.length;
+  if(fresh.length || filled) save();
+  return { added: fresh.length, filled: filled };
 }
 
 data = load() || JSON.parse(JSON.stringify(SEED));
-const addedCount = syncFromCollector();
+const synced = syncFromCollector();
 renderSites();
 renderTraffic();
-if(addedCount){
-  $('hint').textContent = '수집기에서 새 사이트 ' + addedCount + '개를 찾아 미분류에 넣었습니다. 분류만 옮겨 주세요.';
+{
+  const bits = [];
+  if(synced.added) bits.push('새 사이트 ' + synced.added + '개를 미분류에 넣었습니다');
+  if(synced.filled) bits.push('주소 ' + synced.filled + '개를 채웠습니다');
+  if(bits.length) $('hint').textContent = bits.join(' · ') + '.';
 }
 
 $('t-sites').textContent = data.sites.length;
