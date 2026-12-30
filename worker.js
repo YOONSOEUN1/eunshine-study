@@ -7158,8 +7158,20 @@ box.addEventListener('click', e=>{
   if(act){
     if(act.dataset.act==='alert'){ s.alert=!s.alert; save(); renderSites(); }
     if(act.dataset.act==='del'){
-      if(confirm(\`"\${s.name}" 을(를) 목록에서 지웁니다. 사이트 자체는 그대로입니다.\`)){
-        data.sites=data.sites.filter(x=>x.id!==s.id); save(); renderSites();
+      const msg = '"' + s.name + '" 을(를) 지웁니다.\\n\\n'
+        + '쌓인 방문 통계와 전화 기록도 함께 사라지고 되돌릴 수 없습니다.\\n'
+        + '홈페이지 자체는 그대로입니다.';
+      if(confirm(msg)){
+        data.sites = data.sites.filter(x=>x.id!==s.id);
+        data.hidden = data.hidden || [];
+        if(!data.hidden.includes(s.name)) data.hidden.push(s.name);
+        save(); renderSites();
+        fetch(API + '/api/forget', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ site: s.name })
+        }).then(r=>{
+          state(r.ok ? '지웠습니다' : '목록에서만 지웠습니다 — 수집기 삭제 실패');
+        }).catch(()=>state('목록에서만 지웠습니다 — 수집기 삭제 실패'));
       }
     }
     return;
@@ -7206,7 +7218,9 @@ document.addEventListener('blur', e=>{
 function syncFromCollector(){
   if(!STATS.ok) return 0;
   const known = new Set(data.sites.map(s => (s.name||'').trim()));
-  const fresh = (STATS.sites||[]).filter(n => n && !known.has(String(n).trim()));
+  const hidden = new Set((data.hidden||[]).map(n => String(n).trim()));
+  const fresh = (STATS.sites||[])
+    .filter(n => n && !known.has(String(n).trim()) && !hidden.has(String(n).trim()));
 
   if(fresh.length){
     let g = data.groups.find(x => x.id === 'gnew');
@@ -7303,6 +7317,19 @@ async function handleBoard(request, base) {
     headers: { "content-type": "application/json", "cache-control": "no-store" } });
   }
   return _bdRes(_bdLoginPage(base, false));
+ }
+
+ // 사이트 삭제 — 수집기 목록과 쌓인 통계까지 지웁니다
+ if (path === "/api/forget" && request.method === "POST") {
+  const sk = _bdSecret("STATS_KEY");
+  if (!sk) return new Response('{"error":"no key"}', { status: 500,
+   headers: { "content-type": "application/json" } });
+  const body = await request.text();
+  const res = await fetch(STATS_ORIGIN + "/forget?key=" + encodeURIComponent(sk), {
+   method: "POST", headers: { "content-type": "application/json" }, body: body
+  });
+  return new Response(await res.text(), { status: res.status,
+   headers: { "content-type": "application/json", "cache-control": "no-store" } });
  }
 
  // 통화 여부 표시 — 열쇠는 서버에만 있고 브라우저로 나가지 않습니다
